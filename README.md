@@ -44,6 +44,8 @@ deq/            the model: solvers, layer, hand-derived gradients
   solvers.py      fixed_point_solve, anderson_solve (used by both passes)
   mlp_deq.py      the equilibrium layer, forward, and the implicit backward
   gradcheck.py    central-difference verification of every gradient
+  unrolled.py     weight-tied baseline with ordinary backpropagation
+  optim.py        Adam
 experiments/    training and evaluation scripts
 scripts/        data download helpers
 results/        one JSON per run — report tables and figures come from these
@@ -58,6 +60,24 @@ pip install -r requirements.txt
 make gradcheck      # verify the hand-derived gradients — must print PASS
 make phase1         # data, gradcheck, both solvers, then build Report I
 make help           # all targets
+```
+
+## Notebook
+
+[`notebooks/deq_project.ipynb`](notebooks/deq_project.ipynb) walks through the
+whole project — solvers, the hand-derived implicit gradient, the gradient
+checks, MNIST training, the unrolled baseline and the four-method comparison —
+with outputs already executed, so the code and its results can be read without
+running anything. It is self-contained: NumPy and matplotlib only, no imports
+from this package, and it fetches MNIST itself, so it also runs in Colab.
+
+It is **generated from the package source** by `scripts/make_notebook.py`, so
+the code shown in it is literally the code in `deq/` and cannot drift. Its last
+cell re-checks its own freshly computed numbers against the committed results
+the reports cite — currently matching to 0.
+
+```bash
+make notebook        # regenerate and re-execute
 ```
 
 ## Reproducing every number in the reports

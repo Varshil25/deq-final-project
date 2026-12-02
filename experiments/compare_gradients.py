@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 from deq import unrolled                                        # noqa: E402
 from deq.mlp_deq import backward, forward, init_params, predict  # noqa: E402
-from experiments.train_mnist_numpy import Adam                   # noqa: E402
+from deq.optim import Adam                                       # noqa: E402
 from scripts.get_mnist import load                               # noqa: E402
 
 SOLVER_KW = dict(solver="anderson", tol=1e-3, max_iter=50)

@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from deq.mlp_deq import backward, forward, init_params, solve_forward  # noqa: E402
-from experiments.train_mnist_numpy import Adam  # noqa: E402
+from deq.optim import Adam  # noqa: E402
 from scripts.get_mnist import load  # noqa: E402
 
 FIGDIR = ROOT / "reports" / "figures"

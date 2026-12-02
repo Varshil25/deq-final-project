@@ -1,7 +1,7 @@
 # Top-level entry points. `make help` lists them.
 PY ?= python3
 
-.PHONY: help data gradcheck train-mnist compare phase1 phase2 figures reports check clean
+.PHONY: help data gradcheck train-mnist compare phase1 phase2 figures notebook reports check clean
 
 help:
 	@echo "make data        download and cache MNIST into data/"
@@ -10,6 +10,7 @@ help:
 	@echo "make compare     run the four-method gradient comparison"
 	@echo "make phase1      data + gradcheck + train-mnist, then build Report I"
 	@echo "make figures     regenerate the report figures from results/"
+	@echo "make notebook    rebuild notebooks/deq_project.ipynb from the source"
 	@echo "make reports     build every report PDF"
 	@echo "make check       build reports and print page counts vs the limits"
 	@echo "make clean       remove build artifacts (keeps data/ and results/)"
@@ -38,6 +39,11 @@ phase1: gradcheck train-mnist figures
 figures:
 	$(PY) scripts/make_figures.py
 	$(PY) scripts/make_figures_report2.py
+
+# The notebook is assembled from deq/*.py, so it cannot drift from the code.
+# --run executes it (~10 min) so a reader sees outputs without running anything.
+notebook:
+	$(PY) scripts/make_notebook.py --run
 
 reports:
 	$(MAKE) -C reports all
