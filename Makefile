@@ -1,12 +1,13 @@
 # Top-level entry points. `make help` lists them.
 PY ?= python3
 
-.PHONY: help data gradcheck train-mnist phase1 figures reports check clean
+.PHONY: help data gradcheck train-mnist compare phase1 phase2 figures reports check clean
 
 help:
 	@echo "make data        download and cache MNIST into data/"
 	@echo "make gradcheck   verify the hand-derived gradients (must PASS)"
 	@echo "make train-mnist train the NumPy DEQ with both solvers"
+	@echo "make compare     run the four-method gradient comparison"
 	@echo "make phase1      data + gradcheck + train-mnist, then build Report I"
 	@echo "make figures     regenerate the report figures from results/"
 	@echo "make reports     build every report PDF"
@@ -23,11 +24,18 @@ train-mnist: data
 	$(PY) experiments/train_mnist_numpy.py --solver anderson --epochs 5
 	$(PY) experiments/train_mnist_numpy.py --solver fixed_point --epochs 5
 
+compare: data
+	$(PY) experiments/compare_gradients.py --epochs 5
+
+phase2: compare figures
+	$(MAKE) -C reports report2
+
 phase1: gradcheck train-mnist figures
 	$(MAKE) -C reports report1
 
 figures:
 	$(PY) scripts/make_figures.py
+	$(PY) scripts/make_figures_report2.py
 
 reports: figures
 	$(MAKE) -C reports all

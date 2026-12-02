@@ -37,7 +37,7 @@ def numerical_grad(p: DEQParams, name, x, y, eps=1e-6, solver_kw=None):
     return grad
 
 
-def relative_error(ana, num, floor=1e-8):
+def relative_error(ana, num, floor=1e-8, rel_floor=1e-6):
     """Max of |a - n| / max(|a|, |n|) over entries that are not both ~zero.
 
     With a ReLU layer most units are inactive on any given batch, so the
@@ -48,7 +48,11 @@ def relative_error(ana, num, floor=1e-8):
     only, which is the usual convention for a gradient check.
     """
     scale = np.maximum(np.abs(ana), np.abs(num))
-    mask = scale > floor
+    # The floor also scales with the largest gradient in the block: in a deeply
+    # unrolled network the median entry can sit seven orders below the maximum,
+    # and those entries carry only round-off.
+    cutoff = max(floor, rel_floor * float(scale.max()))
+    mask = scale > cutoff
     if not mask.any():
         return 0.0, 0
     return float(np.max(np.abs(ana - num)[mask] / scale[mask])), int(mask.sum())

@@ -16,10 +16,18 @@ the solver.
 | --- | --- | --- | --- |
 | — | Proposal | Nov 10 | Submitted |
 | 1 | Progress Report I — NumPy DEQ, MNIST | Nov 17 | **Complete — submitted** |
-| 2 | Progress Report II — PyTorch conv DEQ, CIFAR-10 | Dec 1 | Not started |
-| 3 | Final Report — ablations and write-up | Dec 8 | Not started |
+| 2 | Progress Report II — gradient comparison, MNIST | Dec 1 | **Complete — submitted** |
+| 3 | Final Report — conv port, ablations, write-up | Dec 8 | Not started |
 
 See [`PLAN.md`](PLAN.md) for the full three-phase plan.
+
+### Phase 2 results
+
+- Gradient cosine similarity to exact: Jacobian-free **0.80**, Neumann k=1
+  **0.93**, k=3 **0.99**. Test accuracy spans only **0.71 points** across all
+  methods, so gradient fidelity and accuracy are weakly coupled.
+- DEQ uses **3.0–3.8 MB** against **7.4 MB** for the unrolled baseline at K=20.
+- The conv/CIFAR-10 port slipped to Phase 3 — see Report II, Section 4.
 
 ### Phase 1 results
 

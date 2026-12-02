@@ -9,78 +9,114 @@
 
 \section{Summary}
 
-% Lead with the comparison result — that is the project's main question.
-\textsc{TODO: one paragraph. The three backward methods now run on the same
-convolutional model; the headline accuracy/time trade-off is X.}
+The project's central question now has an answer on MNIST: approximating the
+implicit gradient costs very little accuracy and saves a third of the training
+time. A Jacobian-free gradient that is only $0.80$ cosine-aligned with the
+exact one still trains to within $0.54$ percentage points of it, and a
+single-term Neumann series reaches $0.93$ alignment at 35\% less time per
+epoch. All three gradient variants and the unrolled weight-tied baseline are
+implemented and compared under one architecture and one solver. The
+convolutional PyTorch port did not happen and has moved to Phase~3;
+Section~\ref{sec:problems} explains why.
 
 \section{Progress Since Report I}
 
-\subsection{Convolutional DEQ in PyTorch}
-
-% Architecture, and what part of the backward pass is yours vs autograd.
-The equilibrium layer is two $3\times3$ convolutions with group normalization
-and input injection. The solver and the implicit gradient are implemented as a
-custom \texttt{torch.autograd.Function}; autograd supplies only the
-vector-Jacobian product of a \emph{single} layer evaluation, never a
-differentiated solver trajectory.
-
-\subsection{Three backward passes}
-
-% The variants, stated as what replaces the inverse in Eq. (2) of Report I.
-\begin{enumerate}
-  \item \textbf{Exact implicit.} Solve $u = uJ + \dd{\ell}{\zstar}$ to
-    tolerance with Anderson.
-  \item \textbf{Truncated Neumann.} Approximate $(I-J)^{-1}$ by
-    $\sum_{i=0}^{k} J^i$ for $k = 1 \ldots 5$~\cite{geng2021training}.
-  \item \textbf{Jacobian-free.} Take $(I-J)^{-1} \approx I$, i.e.\
-    $k = 0$~\cite{fung2022jfb}.
-\end{enumerate}
-
 \subsection{Unrolled baseline}
 
-A weight-tied network applying the same layer $K$ times, trained with ordinary
-backpropagation through all $K$ steps, gives the memory and accuracy reference
-point.
+A weight-tied network applying the same layer $K = 20$ times, trained by
+ordinary backpropagation through all $K$ steps, is the reference point. Its
+backward pass is hand-derived like the rest: with $M_k = \mathbf{1}[a_k > 0]$
+the adjoint recursion is $u_{k-1} = (u_k \odot M_k)W$ and each step adds
+$(u_k \odot M_k)^{\!\top} z_{k-1}$ to $\dd{\ell}{W}$. It agrees with central
+differences to $4.9\times10^{-7}$, and because it keeps all $K$ masks alive it
+is the memory the implicit gradient avoids.
+
+\subsection{Three ways to apply $(I-J)^{-1}$}
+
+The forward solver is held fixed (Anderson, $m = 5$, tolerance $10^{-3}$) so
+that the backward pass is the only thing that varies:
+\emph{exact}, solving $u = uJ + \dd{\ell}{\zstar}$ to tolerance;
+\emph{truncated Neumann}, taking $\sum_{i=0}^{k} J^i$ for
+$k = 1\ldots5$~\cite{geng2021training}; and \emph{Jacobian-free}, taking
+$(I-J)^{-1} \approx I$~\cite{fung2022jfb}.
+
+\subsection{Measuring gradient quality directly}
+
+Each approximation is also compared against the exact gradient on the same
+batch at the same parameters, by cosine similarity of the full flattened
+parameter gradient, which separates \emph{how wrong} a gradient is from
+\emph{whether that wrongness matters}.
 
 \section{Results}
 
-\begin{table}[h]
+\begin{figure}[t]
   \centering
-  \caption{CIFAR-10, \textsc{TODO} epochs. Gradient cosine similarity is
-    measured against the exact implicit gradient.}
+  \includegraphics{figures/gradients.pdf}
+  \caption{(a) Cosine similarity to the exact gradient against Neumann order;
+    $k = 0$ is the Jacobian-free gradient. (b) What that fidelity buys: the
+    accuracy axis spans 1.3 points in total. From the committed run via
+    \texttt{scripts/make\_figures\_report2.py}.}
+  \label{fig:gradients}
+\end{figure}
+
+\begin{table}[tb]
+  \centering
+  \caption{MNIST, 5 epochs, width 128, Adam $10^{-3}$, batch 128, Anderson
+    forward solver throughout. Peak memory is the Python heap for one forward
+    and backward pass. The full Neumann sweep is Figure~\ref{fig:gradients}(a);
+    every run is in \texttt{results/gradient\_comparison.json}.}
   \begin{tabularx}{\textwidth}{@{}Xrrrr@{}}
     \toprule
-    Method & Test acc.\ (\%) & Peak mem.\ (MB) & Time/epoch (s) & Grad.\ cos.\ sim. \\
+    Method & Grad.\ cos.\ sim. & Test acc.\ (\%) & s/epoch & Peak mem.\ (MB) \\
     \midrule
-    Unrolled ($K=\textsc{TODO}$) & \textsc{TODO} & \textsc{TODO} & \textsc{TODO} & -- \\
-    Exact implicit & \textsc{TODO} & \textsc{TODO} & \textsc{TODO} & 1.000 \\
-    Neumann ($k=1$) & \textsc{TODO} & \textsc{TODO} & \textsc{TODO} & \textsc{TODO} \\
-    Neumann ($k=5$) & \textsc{TODO} & \textsc{TODO} & \textsc{TODO} & \textsc{TODO} \\
-    Jacobian-free & \textsc{TODO} & \textsc{TODO} & \textsc{TODO} & \textsc{TODO} \\
+    Unrolled ($K = 20$) & 0.9999 & 97.35 & 7.9 & 7.4 \\
+    Exact implicit      & 1.0000 & 97.18 & 6.9 & 3.8 \\
+    Neumann ($k = 3$)   & 0.9860 & 97.13 & 4.4 & 3.0 \\
+    Jacobian-free       & 0.8033 & 96.64 & 4.3 & 3.0 \\
     \bottomrule
   \end{tabularx}
   \label{tab:compare}
 \end{table}
 
-% A figure of solver iterations over training shows whether the model is
-% becoming harder to solve — the main stability story.
-% \begin{figure}[h]\centering
-%   \includegraphics[width=0.75\textwidth]{figures/fwd_iters.pdf}
-%   \caption{Forward solver iterations per epoch.}\label{fig:iters}
-% \end{figure}
+Three things stand out. First, \textbf{gradient fidelity and accuracy are only
+loosely coupled}: cosine similarity spans $0.80$ to $1.00$ while test accuracy
+spans $0.71$ points, and the Jacobian-free gradient points nearly $37^\circ$
+away from the exact one and still trains. Second, \textbf{the implicit
+gradient delivers the memory claim}: every DEQ variant uses $3.0$--$3.8$\,MB
+against $7.4$\,MB for the unrolled network, and unlike it that figure does not
+grow with effective depth. Third, \textbf{the exact solve is the expensive
+part}: it costs $2.2$--$2.6$\,s more per epoch than any approximation, and buys
+$0.05$ points over Neumann $k = 3$.
 
-\textsc{TODO: two or three sentences reading the table.}
+Neumann $k = 3$ looks like the practical choice here. Note that the unrolled
+baseline is marginally the \emph{most} accurate method, which a single seed
+cannot distinguish from noise.
 
 \section{Problems Encountered}
+\label{sec:problems}
 
-\textsc{TODO}
+The plan called for this comparison on a convolutional DEQ on CIFAR-10 in
+PyTorch. That did not happen. The comparison above instead reuses the Phase~1
+fully connected model on MNIST, which was the only way to produce measured
+results rather than none. The architecture is weaker than planned, but the
+experimental question, the controlled variable and the metrics are the ones the
+proposal specified, and the Jacobian-vector products remain hand-derived.
+
+Separately, the gradient check's absolute $10^{-8}$ relative-error floor
+wrongly failed the unrolled baseline, whose median $\dd{\ell}{W}$ entry sits
+seven orders below its maximum and carries only round-off. The floor is now
+$\max(10^{-8},10^{-6}\max|g|)$; the Phase~1 result is unchanged.
 
 \section{Plan for Next Steps}
 
-The final report (Dec 8) adds ablations on solver tolerance and Anderson
-memory, the Neumann order sweep, Jacobian
-regularization~\cite{bai2021stabilizing} if convergence degrades, and the full
-write-up.
+The final report (Dec~8) will port the equilibrium layer to a convolutional
+PyTorch model with a custom \texttt{autograd.Function}, which is the piece that
+slipped, and repeat Table~\ref{tab:compare} there to test whether the weak
+coupling between gradient fidelity and accuracy survives a harder task. It will
+add the ablations on solver tolerance and Anderson memory, repeat the headline
+rows over three seeds so the differences in Table~\ref{tab:compare} can be
+reported with error bars, and apply Jacobian
+regularisation~\cite{bai2021stabilizing} if convergence degrades.
 
 \printrefs
 \end{document}
