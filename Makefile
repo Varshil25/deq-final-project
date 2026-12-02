@@ -33,11 +33,13 @@ phase2: compare figures
 phase1: gradcheck train-mnist figures
 	$(MAKE) -C reports report1
 
+# Figures are committed, so building the reports does not regenerate them.
+# Run `make figures` explicitly after new results; it needs the datasets.
 figures:
 	$(PY) scripts/make_figures.py
 	$(PY) scripts/make_figures_report2.py
 
-reports: figures
+reports:
 	$(MAKE) -C reports all
 
 check:

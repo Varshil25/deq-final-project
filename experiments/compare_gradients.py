@@ -98,6 +98,10 @@ def main():
     ap.add_argument("--hidden", type=int, default=128)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--tag", default="",
+                    help="suffix for the results filename; use it when trying "
+                         "settings, so the committed run the report cites "
+                         "is not overwritten")
     args = ap.parse_args()
 
     d = load()
@@ -155,7 +159,7 @@ def main():
     for k in results:
         results[k]["grad_cosine_vs_exact"] = cos[k]
 
-    out = ROOT / "results" / "gradient_comparison.json"
+    out = ROOT / "results" / f"gradient_comparison{args.tag}.json"
     out.write_text(json.dumps(dict(config=vars(args), methods=results), indent=2))
     print(f"\nwritten to {out}")
 

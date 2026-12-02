@@ -60,6 +60,22 @@ make phase1         # data, gradcheck, both solvers, then build Report I
 make help           # all targets
 ```
 
+## Reproducing every number in the reports
+
+No figure or table is typed by hand: each is generated from a committed JSON
+result file, so a claim in a report can be traced to the run that produced it.
+
+| Report | Claim | Produced by | Stored in |
+| --- | --- | --- | --- |
+| I, Table 1 | Gradient check, 1.27e-6 | `make gradcheck` | `results/gradcheck.json` |
+| I, Table 2 | MNIST 97.54%, solver iterations | `make train-mnist` | `results/mnist_{anderson,fixed_point}.json` |
+| I, Fig 1(b) | Anderson stall at the iteration cap | `python experiments/train_mnist_numpy.py --solver anderson --lam-scaling absolute --tag _absolute_lam` | `results/mnist_anderson_absolute_lam.json` |
+| II, Table 1 and Fig 1 | Four-method comparison | `make compare` | `results/gradient_comparison.json` |
+
+Figures are rebuilt from those files with `make figures`; the committed PDFs
+mean `make reports` needs no datasets. Pass `--tag` when trying other
+settings so the committed runs the reports cite are not overwritten.
+
 ## Reports
 
 All four documents share `reports/deqreport.sty`, so formatting, header and

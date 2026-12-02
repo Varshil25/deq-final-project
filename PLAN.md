@@ -8,13 +8,12 @@ shared LaTeX template in `reports/`, so every submission looks identical.
 
 | Deadline | Submission | Points | Phase |
 | --- | --- | --- | --- |
-| Nov 17, 11:59pm | Progress Report I | 15 | Phase 1 — NumPy DEQ, MNIST |
-| Dec 1, 11:59pm | Progress Report II | 15 | Phase 2 — PyTorch conv DEQ, CIFAR-10 |
-| Dec 8, 11:59pm | Final Report | 50 | Phase 3 — ablations and write-up |
+| Nov 17, 11:59pm | Progress Report I | 15 | Phase 1 — NumPy DEQ, MNIST (submitted) |
+| Dec 1, 11:59pm | Progress Report II | 15 | Phase 2 — gradient comparison, MNIST (submitted) |
+| Dec 8, 11:59pm | Final Report + source code | 50 | Phase 3 — conv port, ablations, write-up |
 
-**Note:** HW3&4 (20 pts) is also due Dec 1, the same night as Progress Report
-II. Phase 2 is planned to finish its experiments by **Nov 28** so the last
-three days are free for the homework.
+**Note:** the source code is submitted alongside the final report, so the
+repository is a graded artifact in its own right, not just a working area.
 
 ---
 
@@ -59,79 +58,85 @@ gradient-check table · MNIST accuracy and solver-iteration table · problems hi
 
 ---
 
-## Phase 2 — PyTorch convolutional DEQ (Nov 18 → Dec 1)
+## Phase 2 — gradient comparison (Nov 18 → Dec 1) — DONE, scope changed
 
-This phase answers the project's actual research question: what does replacing
-the exact implicit gradient with a cheap approximation cost?
+**Planned:** the comparison on a convolutional DEQ on CIFAR-10 in PyTorch.
+**Delivered:** the same comparison on the Phase 1 fully connected model on
+MNIST. The conv port did not happen and moved to Phase 3; Report II,
+Section 4 states this.
+
+### Built
+
+| Module | What it does |
+| --- | --- |
+| `deq/unrolled.py` | Weight-tied baseline applying the layer K times, hand-derived backprop, verified to 4.9e-7 |
+| `experiments/compare_gradients.py` | Exact / Neumann k=1..5 / Jacobian-free / unrolled under one fixed forward solver |
+
+The three backward modes already existed in `deq/mlp_deq.py` from Phase 1.
+
+### Result
+
+Cosine similarity to the exact gradient spans 0.80 (Jacobian-free) to 1.00,
+but test accuracy spans only 0.71 points, so gradient fidelity and accuracy
+are only loosely coupled. DEQ variants use 3.0-3.8 MB against 7.4 MB for the
+unrolled baseline at K=20. Everything is in
+`results/gradient_comparison.json`.
+
+## Phase 3 — conv port, ablations, final report (Dec 2 → Dec 8)
+
+Phase 3 now carries the convolutional port that slipped from Phase 2 as well
+as the planned ablations. It is the heaviest week of the project, for the
+largest single grade (50 points).
+
+### Environment, checked on Dec 1
+
+| Question | Answer |
+| --- | --- |
+| PyTorch available? | Yes — installs from PyPI; 2.15.0, CPU only, 2 threads |
+| Conv DEQ fast enough? | ~1.4 s/step at 32x32, batch 128, 12 solver iterations |
+| CIFAR-10 reachable? | Only via GitHub clone (`YoongiKim/CIFAR-10-images`); every dataset host is blocked |
+
+Two consequences. Full CIFAR-10 is ~9 min/epoch, too slow for four methods
+interactively, so the comparison runs on a 10k subset over 3 epochs (~25 min
+for all four). And that mirror stores CIFAR-10 as **JPEG**, so it is lossily
+compressed: fine for comparing methods that all see identical data, but it
+must be stated in the report and absolute accuracy will not match published
+CIFAR-10 numbers.
 
 ### Build
 
 | Module | What it does |
 | --- | --- |
-| `deq/torch_layer.py` | Conv equilibrium layer: two 3×3 convs, group norm, input injection |
+| `deq/torch_layer.py` | Conv equilibrium layer: two 3x3 convs, group norm, input injection |
 | `deq/torch_deq.py` | Custom `torch.autograd.Function` — solver in forward, implicit gradient in backward |
-| `deq/gradients.py` | Three backward variants: exact, truncated Neumann (k=1…5), Jacobian-free (k=0) |
-| `deq/unrolled.py` | Weight-tied baseline applying the layer K times, ordinary backprop |
-| `experiments/train_cifar.py` | Training loop with memory, timing and iteration-count instrumentation |
-| `experiments/grad_similarity.py` | Cosine similarity of each approximate gradient against the exact one |
+| `scripts/get_cifar.py` | Clone-and-cache CIFAR-10 into a .npz |
+| `experiments/train_cifar.py` | The four-method comparison, instrumented like Phase 2 |
 
-Autograd is used here only for the vector-Jacobian product of a *single* layer
-evaluation. The solver and the implicit gradient are still mine.
+Verify the custom backward against autograd on a tiny unrolled case before
+trusting any CIFAR number.
 
 ### Experiments
 
-- Four methods × CIFAR-10, same architecture, same budget: unrolled, exact,
-  Neumann (k=1 and k=5), Jacobian-free.
-- Record per method: test accuracy, peak memory, time per epoch, forward and
-  backward iteration counts, gradient cosine similarity.
-
-### Report II contents (2 pages)
-
-Summary leading with the accuracy/time trade-off · what was added since Report
-I · the comparison table · forward-iteration-count figure · problems · plan for
-Phase 3.
-
-### Week by week
-
-- **Nov 18–21** — conv layer and custom autograd Function; port the gradient
-  check to PyTorch and confirm the custom backward matches autograd on a tiny
-  unrolled case.
-- **Nov 22–25** — the three gradient variants and the unrolled baseline.
-- **Nov 26–28** — CIFAR-10 runs for all four methods; results to `results/`.
-- **Nov 29–30** — write Report II. **Leave Dec 1 for HW3&4.**
-
----
-
-## Phase 3 — Ablations and final write-up (Dec 2 → Dec 8)
-
-Phase 3 adds nothing new to the model. It makes the existing result solid and
-writes it up properly.
-
-### Experiments
-
-- **Solver tolerance:** 1e-2, 1e-3, 1e-4 — how exact does the forward solve
-  need to be?
-- **Anderson memory:** m = 2, 5, 10.
-- **Neumann order:** k = 0 (Jacobian-free) through 5, as one sweep — the
-  headline figure of the report.
-- **Stability:** forward iteration count over training; add Jacobian
-  regularization if it grows and show the before/after.
+- The four-method comparison repeated on CIFAR-10, to test whether the weak
+  coupling between gradient fidelity and accuracy survives a harder task.
+- Three seeds for the MNIST headline rows, so Report II's differences get
+  error bars. Report II notes a single seed cannot separate them.
+- Solver tolerance: 1e-2, 1e-3, 1e-4. Anderson memory: m = 2, 5, 10.
+- Forward iteration count over training; add Jacobian regularization if it
+  grows, and show before/after.
 
 ### Report contents (5 pages)
 
-Introduction · related works · methodology (equilibrium formulation, Anderson
-pseudocode, hand-derived backward pass, the three approximations) ·
-experimental results (setup, gradient correctness, main comparison table,
-ablations) · conclusions.
+Introduction, related works, methodology, experimental results, conclusions —
+the five sections the assignment names. `reports/final.tex` already has them.
 
 ### Day by day
 
-- **Dec 2–4** — run all ablations, save every result as JSON.
-- **Dec 5–6** — generate final figures and tables from the JSON.
-- **Dec 7** — write the 5 pages.
-- **Dec 8** — proofread, check page count, verify every citation, submit.
-
----
+- **Dec 2-3** — conv layer and custom autograd Function; gradient check against autograd.
+- **Dec 4-5** — CIFAR-10 comparison; three seeds on MNIST.
+- **Dec 6** — ablations; all results to `results/`.
+- **Dec 7** — write the five pages.
+- **Dec 8** — proofread, check page count and citations, submit.
 
 ## Standing rules
 
