@@ -10,6 +10,27 @@ the solver.
 > Assignment track: *Efficient Implementation, Direction 2* — implement an
 > advanced architecture, including its backpropagation, yourself.
 
+## Assignment requirements
+
+**Topic — Efficient Implementation, Direction 2:** *"implement some advanced
+architectures by yourself, e.g., implicit layer, deep equilibrium models."*
+This project implements a deep equilibrium model by hand, including its
+backpropagation: the fixed-point solvers, the implicit-differentiation
+backward pass and every Jacobian-vector product are written from scratch and
+verified against central differences. No automatic differentiation is used.
+
+| Deliverable | Spec | Status |
+| --- | --- | --- |
+| Proposal | 2 pages, 11 pt, Nov 10 — topic, motivation, related work, potential solutions | Submitted · `reports/submitted/proposal.pdf` |
+| Progress report I | 2 pages, 11 pt, Nov 17 — progress and plan for next steps | Submitted · `reports/submitted/report1.pdf` |
+| Progress report II | 2 pages, 11 pt, Dec 1 — progress and plan for next steps | Submitted · `reports/submitted/report2.pdf` |
+| Final report | 5 pages, 11 pt, Dec 8 — introduction, related works, methodology, experimental results, conclusions | **Outstanding** · `reports/final.tex` has the five sections laid out and builds at 11 pt, but the content is not written |
+
+The final report's five required sections are already the section headings in
+`reports/final.tex`. What it still needs is the Phase 3 work in
+[`PLAN.md`](PLAN.md): the convolutional port, three seeds for error bars, and
+the ablations on solver tolerance and Anderson memory.
+
 ## Status
 
 | Phase | Deliverable | Due | State |
