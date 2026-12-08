@@ -100,6 +100,7 @@ matplotlib.
 | --- | --- |
 | 1–4 | Progress Report I |
 | 5–6 | Progress Report II |
+| 7–10 | Final Report |
 """))
 
     c.append(md("## 0. Setup\n\nMNIST is fetched from a GitHub mirror and cached, because the canonical host is often unreachable."))
@@ -110,6 +111,8 @@ from pathlib import Path
 
 import numpy as np
 import matplotlib.pyplot as plt
+import torch
+import torch.nn as nn
 
 DATA = Path("data"); DATA.mkdir(exist_ok=True)
 plt.rcParams.update({"figure.dpi": 110, "font.size": 9, "axes.grid": True,
@@ -400,22 +403,144 @@ else:
 """))
 
     c.append(md("""
+## 8. The convolutional DEQ in PyTorch
+
+Everything so far used no automatic differentiation at all. Scaling past a
+fully connected layer needs convolutions, so this part moves to PyTorch — but
+the implicit gradient is still written out by hand. Autograd is called for
+exactly one thing: the vector-Jacobian product of a **single** evaluation of
+the layer. It never sees the solver, which is the property that keeps memory
+independent of the number of iterations.
+"""))
+    c.append(code(source_of("deq/torch_deq.py", drop_docstring=True)))
+
+    c.append(md("""
+### Is the hand-written implicit gradient correct?
+
+For a contractive layer an unrolled network converges to the same fixed point,
+so backpropagating through many unrolled steps must give the same parameter
+gradients. Deep unrolling is the ground truth here: it uses nothing but
+standard autograd.
+"""))
+    c.append(code("""
+torch.set_num_threads(2)
+torch.manual_seed(0)
+img_t = torch.randn(4, 3, 16, 16, dtype=torch.float64)
+y_t = torch.randint(0, 10, (4,))
+
+deq_m = ConvDEQ(channels=16, mode="exact", tol=1e-9, max_iter=200).double()
+ref_m = UnrolledConv(channels=16, K=60).double()
+for part in ("stem", "layer", "head"):
+    getattr(ref_m, part).load_state_dict(getattr(deq_m, part).state_dict())
+
+
+def grads_of(model):
+    model.zero_grad(set_to_none=True)
+    torch.nn.functional.cross_entropy(model(img_t), y_t).backward()
+    return {n: p.grad.clone() for n, p in model.named_parameters()}
+
+
+def compare(a, b):
+    fa = torch.cat([a[k].flatten() for k in sorted(a)])
+    fb = torch.cat([b[k].flatten() for k in sorted(b)])
+    return (fa @ fb / (fa.norm() * fb.norm())).item(), (fa - fb).abs().max().item()
+
+
+g_ref = grads_of(ref_m)
+print(f"{'backward mode':<16}{'cosine vs autograd':>20}{'max abs diff':>16}")
+for mode, kw in [("exact", {}), ("neumann", dict(neumann_k=5)),
+                 ("neumann", dict(neumann_k=1)), ("jacobian_free", {})]:
+    deq_m.cfg.update(mode=mode, **kw)
+    csim, diff = compare(grads_of(deq_m), g_ref)
+    label = mode + (f" k={kw['neumann_k']}" if kw else "")
+    print(f"{label:<16}{csim:>20.6f}{diff:>16.3e}")
+"""))
+
+    c.append(md("""
+## 9. CIFAR-10: does the MNIST conclusion survive?
+
+Training the convolutional model takes about 45 minutes on two CPU cores, so
+this section reads the committed run rather than repeating it
+(`make phase3` reproduces it). The answer is **no, not fully** — and that is
+the most important result in the project.
+"""))
+    c.append(code("""
+cf = json.loads(Path("results/cifar_comparison.json").read_text())["methods"]
+print(f"{'method':<15}{'cos':>8}{'acc %':>8}{'s/epoch':>9}{'act MB':>9}")
+for k, v in cf.items():
+    print(f"{k:<15}{v['grad_cosine_vs_exact']:>8.4f}{100*v['final_acc']:>8.2f}"
+          f"{v['mean_epoch_time_s']:>9.0f}{v['saved_activation_mb']:>9.1f}")
+
+ratio = cf["unrolled_K12"]["saved_activation_mb"] / cf["exact"]["saved_activation_mb"]
+print(f"\\nactivation memory: {ratio:.1f}x less than unrolling")
+for k in ("neumann_k3", "jacobian_free"):
+    gap = 100 * (cf["exact"]["final_acc"] - cf[k]["final_acc"])
+    print(f"{k:<15} costs {gap:.2f} points vs the exact gradient")
+"""))
+    c.append(code("""
+mn = json.loads(Path("results/gradient_comparison.json").read_text())["methods"]
+for name, data, acc, keys in [
+    ("MNIST", mn, lambda v: v["history"][-1]["test_acc"],
+     ["jacobian_free", "neumann_k1", "neumann_k3", "neumann_k5", "exact"]),
+    ("CIFAR-10", cf, lambda v: v["final_acc"],
+     ["jacobian_free", "neumann_k1", "neumann_k3", "exact"]),
+]:
+    base = acc(data["exact"])
+    pts = sorted((data[k]["grad_cosine_vs_exact"], 100*(base - acc(data[k]))) for k in keys)
+    plt.plot([p[0] for p in pts], [p[1] for p in pts], marker="o", label=name)
+plt.gca().invert_xaxis()
+plt.xlabel("Cosine similarity to exact gradient")
+plt.ylabel("Accuracy lost vs exact (points)")
+plt.legend(frameon=False); plt.title("The same gradient error costs more on the harder task")
+plt.show()
+"""))
+
+    c.append(md("""
+## 10. Seeds and ablations
+
+Report II used a single seed, so differences between methods could not be
+separated from noise. Three seeds settle it. The ablations ask how hard the
+forward solve actually has to work.
+"""))
+    c.append(code("""
+sd = json.loads(Path("results/ablation_seeds.json").read_text())
+print("MNIST, 3 seeds:")
+for k, v in sd.items():
+    print(f"  {k:<15} {100*v['mean']:.2f} +/- {100*v['std']:.2f}")
+print("\\n-> Neumann k=3 is NOT distinguishable from the exact gradient;"
+      "\\n   Jacobian-free is.")
+
+for what, title in [("tolerance", "forward solver tolerance"),
+                    ("memory", "Anderson memory m")]:
+    ab = json.loads(Path(f"results/ablation_{what}.json").read_text())
+    print()
+    print(f"{title}:")
+    for k, v in ab.items():
+        print(f"  {k:<12} acc {100*v['acc']:.2f}%  "
+              f"{v['mean_fwd_iters']:.1f} iters  {v['secs']:.1f}s/epoch")
+"""))
+
+    c.append(md("""
 ## Summary
 
-1. The hand-derived implicit gradient is correct: it agrees with central
-   differences to about $10^{-6}$ relative, and so does the unrolled baseline.
+1. The hand-derived implicit gradient is correct in both implementations: it
+   agrees with central differences to about $10^{-6}$ relative in NumPy, and
+   with backpropagation through 60 unrolled steps to cosine $1.000000$ in
+   PyTorch.
 2. The DEQ trains to roughly 97.5% on MNIST, and Anderson acceleration needs
    about 30% fewer solver iterations than plain iteration — though at this
    problem size each Anderson iteration costs enough that plain iteration is
    faster in wall-clock terms.
-3. Gradient fidelity and final accuracy are only loosely coupled. A
+3. Gradient fidelity and final accuracy are loosely coupled **on MNIST**: a
    Jacobian-free gradient pointing nearly $37^\\circ$ away from the exact one
-   still trains to within half a point of it, while costing about a third less
-   time and holding memory flat in the effective depth.
-
-Still to come for the final report: the convolutional port in PyTorch on
-CIFAR-10, three seeds so these differences get error bars, and ablations on
-solver tolerance and Anderson memory.
+   still trains to within $0.6$ points of it, for about a third less time.
+4. That does not fully generalise. On the convolutional model the same
+   approximations cost $0.60$–$1.10$ points rather than $0.08$–$0.61$, so the
+   coupling is several times tighter on the harder task. Running the harder
+   task is what caught it.
+5. The memory claim is the most robust result: $6.3\\times$ less activation
+   memory than unrolling on CIFAR-10, and the gap widens with the depth being
+   emulated.
 """))
 
     nb = nbf.v4.new_notebook(cells=c)

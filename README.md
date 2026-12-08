@@ -93,12 +93,14 @@ make help           # all targets
 
 ## Notebook
 
-[`notebooks/deq_project.ipynb`](notebooks/deq_project.ipynb) walks through the
-whole project — solvers, the hand-derived implicit gradient, the gradient
-checks, MNIST training, the unrolled baseline and the four-method comparison —
-with outputs already executed, so the code and its results can be read without
-running anything. It is self-contained: NumPy and matplotlib only, no imports
-from this package, and it fetches MNIST itself, so it also runs in Colab.
+[`notebooks/deq_project.ipynb`](notebooks/deq_project.ipynb) walks through all
+three phases — solvers, the hand-derived implicit gradient, both gradient
+checks, MNIST training, the unrolled baseline, the four-method comparison, the
+PyTorch convolutional DEQ, and the CIFAR-10, seed and ablation results — with
+outputs already executed, so the code and its results read without running
+anything. It is self-contained (it fetches MNIST itself and imports nothing
+from this package) and runs in Colab. The long CIFAR-10 training is read from
+the committed results rather than repeated; `make phase3` reproduces it.
 
 It is **generated from the package source** by `scripts/make_notebook.py`, so
 the code shown in it is literally the code in `deq/` and cannot drift. Its last
