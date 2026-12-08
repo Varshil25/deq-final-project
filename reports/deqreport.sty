@@ -29,9 +29,10 @@
 \RequirePackage[hidelinks]{hyperref}
 \RequirePackage{algorithm}
 \RequirePackage{algpseudocode}
+\RequirePackage{multicol}
 
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{3pt}
+\setlength{\parskip}{2.5pt}
 \setlist{nosep,leftmargin=1.4em,topsep=2pt}
 \titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{0.4em}{}
 \titlespacing*{\section}{0pt}{7pt}{2pt}
@@ -71,11 +72,14 @@
 \DeclareMathOperator{\ReLU}{ReLU}
 
 % ---------- references: one shared refs.bib for every report ----------
+% Two columns: a short paper's reference list otherwise costs most of a page.
 \newcommand{\printrefs}{%
   \footnotesize
   \setlength{\bibsep}{0pt plus 0.3ex}
+  \begin{multicols}{2}
   \bibliographystyle{abbrv}
-  \bibliography{refs}%
+  \bibliography{refs}
+  \end{multicols}%
 }
 \RequirePackage{natbib}
 \setlength{\bibsep}{0pt plus 0.3ex}

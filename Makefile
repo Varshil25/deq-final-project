@@ -31,6 +31,16 @@ compare: data
 phase2: compare figures
 	$(MAKE) -C reports report2
 
+phase3:
+	$(PY) scripts/get_cifar.py
+	$(PY) experiments/verify_torch_deq.py
+	$(PY) experiments/train_cifar.py
+	$(PY) experiments/ablations.py --what seeds
+	$(PY) experiments/ablations.py --what tolerance
+	$(PY) experiments/ablations.py --what memory
+	$(PY) scripts/make_figures_final.py
+	$(MAKE) -C reports final
+
 phase1: gradcheck train-mnist figures
 	$(MAKE) -C reports report1
 
@@ -39,6 +49,7 @@ phase1: gradcheck train-mnist figures
 figures:
 	$(PY) scripts/make_figures.py
 	$(PY) scripts/make_figures_report2.py
+	$(PY) scripts/make_figures_final.py
 
 # The notebook is assembled from deq/*.py, so it cannot drift from the code.
 # --run executes it (~10 min) so a reader sees outputs without running anything.

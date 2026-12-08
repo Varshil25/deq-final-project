@@ -1,5 +1,4 @@
 numpy>=1.24
 matplotlib>=3.7
-
-# Phase 3 (convolutional port) only:
-# torch>=2.0
+torch>=2.0        # Phase 3: convolutional DEQ
+pillow>=10.0      # Phase 3: reading the CIFAR-10 image mirror

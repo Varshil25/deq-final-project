@@ -12,4 +12,4 @@ make -C reports report1 && cp reports/report1.pdf reports/submitted/report1.pdf
 | `proposal.pdf` | Proposal | Nov 10 |
 | `report1.pdf` | Progress Report I | Nov 17 |
 | `report2.pdf` | Progress Report II | Dec 1 |
-| `final.pdf` | Final Report | due Dec 8 |
+| `final.pdf` | Final Report | Dec 8 |

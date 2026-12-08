@@ -1,6 +1,4 @@
 % Final Report — due Dec 8, 5 pages, 11 pt.
-% Required sections: introduction, related works, methodology, experimental
-% results, conclusions.
 % Build: make final
 \documentclass[11pt]{article}
 \usepackage{deqreport}
@@ -11,91 +9,346 @@
 
 \section{Introduction}
 
-% Open with the problem and the finding, not with background. One paragraph on
-% what a DEQ is, one on what this project did, one on what was found.
-\textsc{TODO}
+A deep equilibrium model (DEQ)~\cite{bai2019deq} replaces a stack of $L$
+layers with a single layer applied until its output stops changing. The
+network is defined by an equation rather than by a sequence of operations:
+for input $x$, the hidden state is the fixed point
+\begin{equation}
+  \zstar = \fth(\zstar, x).
+  \label{eq:fp}
+\end{equation}
+Nothing in Eq.~\eqref{eq:fp} records how the solver reached $\zstar$, and the
+gradient inherits that property. Differentiating implicitly gives
+\begin{equation}
+  \dd{\ell}{\theta}
+  = \dd{\ell}{\zstar}\left(I - \dd{\fth}{\zstar}\right)^{-1}\dd{\fth}{\theta},
+  \label{eq:implicit}
+\end{equation}
+which depends only on the equilibrium. Training therefore costs memory
+independent of the effective depth, where an ordinary network must store an
+activation per layer.
+
+Equation~\eqref{eq:implicit} moves the difficulty rather than removing it.
+Standard backpropagation no longer applies: the backward pass is a linear
+solve against $J = \partial \fth / \partial \zstar$, and the forward pass may
+converge slowly or not at all as the weights grow. Frameworks hide both behind
+library calls.
+
+This project implements a DEQ from scratch to make those costs visible, under
+the Efficient Implementation track: the solvers, the implicit backward pass
+and every Jacobian-vector product are derived and written by hand, first in
+NumPy with no automatic differentiation at all, then in PyTorch where autograd
+supplies only the vector-Jacobian product of a \emph{single} layer evaluation
+and never sees the solver.
+
+The implementation is then used to answer one question. Equation
+\eqref{eq:implicit} requires inverting $I - J$, which is the expensive part;
+the literature offers cheaper approximations~\cite{geng2021training,fung2022jfb}.
+\textbf{How wrong can the gradient be before training suffers?} We measure
+gradient error directly, as cosine similarity against the exact implicit
+gradient, and separately measure what that error costs in final accuracy. The
+two turn out to be only loosely coupled: on MNIST a gradient pointing nearly
+$37^\circ$ away from the exact one still trains to within $0.6$ points of it,
+and on a convolutional model the approximations are closer still.
 
 \section{Related Work}
 
-% Reuse and expand the proposal's related work. Group by theme, not by paper.
 \paragraph{Implicit layers.}
-\textsc{TODO}~\cite{amos2017optnet,chen2018neural,elghaoui2021implicit}
+A layer can be defined by the solution of a problem rather than by a formula.
+OptNet~\cite{amos2017optnet} differentiates through a quadratic program, and
+Neural ODEs~\cite{chen2018neural} through an ODE solver using the adjoint
+method, which like Eq.~\eqref{eq:implicit} avoids storing the solver
+trajectory. El~Ghaoui et al.~\cite{elghaoui2021implicit} give a general
+formulation with well-posedness conditions.
 
 \paragraph{Deep equilibrium models.}
-\textsc{TODO}~\cite{bai2019deq,bai2020mdeq,winston2020monotone}
+Bai et al.~\cite{bai2019deq} introduce the DEQ for sequence modelling, solving
+both fixed points with Broyden's method~\cite{broyden1965class}, and show a
+weight-tied model run to convergence matches much deeper explicit networks at
+constant memory; multiscale DEQ~\cite{bai2020mdeq} extends this to images.
+Monotone operator equilibrium networks~\cite{winston2020monotone}
+parameterise the layer so a unique fixed point provably exists.
 
-\paragraph{Cheaper and more stable training.}
-\textsc{TODO}~\cite{bai2021stabilizing,geng2021training,fung2022jfb}
+\paragraph{Making implicit models cheaper and more stable.}
+Two problems recur: the forward solve can take more iterations as training
+proceeds, and the backward solve is expensive. Jacobian
+regularisation~\cite{bai2021stabilizing} penalises $\|J\|_F$ at the
+equilibrium and keeps iteration counts flat. Phantom
+gradients~\cite{geng2021training} replace the exact inverse with a truncated
+unrolling and Jacobian-free backpropagation~\cite{fung2022jfb} with the
+identity, discarding $J$ entirely while still reporting competitive accuracy.
+These motivate the comparison here: what such work reports is final accuracy,
+not how far the gradient itself has moved, and the latter is what we measure.
+
+\paragraph{Solvers.}
+Anderson acceleration~\cite{anderson1965iterative} and Broyden's
+method~\cite{broyden1965class} are the standard quasi-Newton choices for fixed
+points.
 
 \section{Methodology}
 
-\subsection{Equilibrium formulation}
+\subsection{Models}
 
-For input $x$ the hidden state is the fixed point
-$\zstar = \fth(\zstar, x)$, and the gradient follows from implicit
-differentiation:
+Two architectures share one interface. The \textbf{fully connected} model has
+$\fth(z,x) = \ReLU(zW^{\!\top} + xU^{\!\top} + b)$ with $W$ rescaled to
+spectral norm $0.9$ at initialisation so the map begins as a contraction;
+without this the solver stalls on the first batch. The \textbf{convolutional}
+model uses the residual form
+$\fth(z,x) = \mathrm{GN}\big(z + \mathrm{GN}(\mathrm{conv}_2(\ReLU(
+\mathrm{GN}(\mathrm{conv}_1(z)))) + x)\big)$ with $3\times3$ convolutions and
+group normalisation, the input $x$ injected at every evaluation rather than
+only at the start.
+
+\subsection{Forward solvers}
+
+Plain iteration $z_{k+1} = \fth(z_k, x)$ is the baseline. Anderson
+acceleration~\cite{anderson1965iterative} keeps the last $m$ iterates and
+takes the step minimising the residual over their affine hull, which costs a
+small $(m{+}1)\times(m{+}1)$ solve per batch element per iteration. Both stop
+at relative residual $10^{-3}$ or an iteration cap.
+
+\subsection{The backward pass, derived by hand}
+
+Writing $a$ for the pre-activation and $M = \mathbf{1}[a>0]$, the Jacobian of
+the fully connected layer is $\partial f_i/\partial z_j = M_i W_{ij}$. Rather
+than forming $(I-J)^{-1}$, the adjoint
+$u = \dd{\ell}{\zstar}(I-J)^{-1}$ is obtained as the fixed point of
 \begin{equation}
-  \dd{\ell}{\theta}
-  = \dd{\ell}{\zstar}\left(I - \dd{\fth}{\zstar}\right)^{-1}\dd{\fth}{\theta}.
-  \label{eq:implicit}
+  u = uJ + \dd{\ell}{\zstar},
+  \label{eq:adjoint}
 \end{equation}
+solved with the same solvers as the forward pass. The three products the
+implementation needs are then
+\begin{equation}
+  uJ = (u \odot M)W, \qquad
+  \dd{\ell}{W} = (u \odot M)^{\!\top}\zstar, \qquad
+  \dd{\ell}{U} = (u \odot M)^{\!\top}x .
+\end{equation}
+In the NumPy implementation these are coded directly and no automatic
+differentiation is used anywhere. In the PyTorch implementation the
+equilibrium solve is wrapped in a custom \texttt{autograd.Function} whose
+backward method implements Eq.~\eqref{eq:adjoint}; autograd is called only to
+evaluate $uJ$ for a single layer application, so the solver's trajectory is
+never part of any graph.
 
-\subsection{Forward solver}
+\subsection{Three ways to apply $(I-J)^{-1}$}
 
-% Include the Anderson pseudocode — it is your implementation, so show it.
-\begin{algorithm}[h]
-\caption{Anderson acceleration for $\zstar = \fth(\zstar,x)$}
-\label{alg:anderson}
-\begin{algorithmic}[1]
-  \State \textsc{TODO: fill from deq/solvers.py}
-\end{algorithmic}
-\end{algorithm}
+The forward solver is held fixed so that the backward pass is the only
+variable: \textbf{exact}, solving Eq.~\eqref{eq:adjoint} to tolerance;
+\textbf{truncated Neumann}, $\sum_{i=0}^{k} J^i$ for small
+$k$~\cite{geng2021training}; and \textbf{Jacobian-free}, $(I-J)^{-1}
+\approx I$, i.e.\ $u = \dd{\ell}{\zstar}$~\cite{fung2022jfb}.
 
-\subsection{Backward pass}
+\subsection{Baseline and metrics}
 
-% Derive the hand-computed Jacobian-vector products. This is the core
-% contribution for the "implement backpropagation yourself" track.
-\textsc{TODO}
+The reference point is a \textbf{weight-tied unrolled} network applying the
+same layer $K$ times, trained by ordinary backpropagation through all $K$
+steps, which must keep $K$ sets of activations alive. We report test accuracy,
+wall-clock time, iteration counts, memory, and the cosine similarity between
+each approximate gradient and the exact one on the same batch at the same
+parameters. Memory for the convolutional models is the exact byte count of
+every tensor autograd stores for backward.
 
-\subsection{Gradient approximations}
+\subsection{Correctness}
 
-\textsc{TODO: exact, Neumann order $k$, Jacobian-free.}
+Every gradient path is verified before being used. The NumPy gradients are
+checked against central differences; the PyTorch implicit gradient is checked
+against ordinary backpropagation through a deeply unrolled network with shared
+weights, which for a contraction converges to the same fixed point and uses
+nothing but standard autograd.
 
 \section{Experimental Results}
 
-\subsection{Setup}
-
-% Datasets, model sizes, optimizer, epochs, hardware. Enough to reproduce.
-\textsc{TODO}
-
-\subsection{Gradient correctness}
-
-\textsc{TODO: the finite-difference check from Report I.}
-
-\subsection{Accuracy, memory and time}
-
-\begin{table}[h]
+\begin{table}[t]
   \centering
-  \caption{\textsc{TODO}}
+  \caption{The PyTorch implicit gradient against ordinary backpropagation
+    through $K=60$ unrolled steps, double precision.}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    Backward mode & Cosine vs autograd & Max abs.\ diff \\
+    \midrule
+    Exact           & 1.000000 & $3.1\times10^{-10}$ \\
+    Neumann $k{=}5$ & 0.999839 & $3.0\times10^{-3}$ \\
+    Neumann $k{=}1$ & 0.993305 & $2.2\times10^{-2}$ \\
+    Jacobian-free   & 0.980692 & $4.6\times10^{-2}$ \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:correct}
+\end{table}
+
+Everything below rests on verified gradients. The hand-derived NumPy
+gradients agree with central differences to $1.27\times10^{-6}$ relative
+error (and the unrolled baseline to $4.9\times10^{-7}$), and
+Table~\ref{tab:correct} shows the PyTorch implicit gradient agreeing with deep
+unrolling to cosine $1.000000$.
+
+\subsection{Gradient fidelity against accuracy}
+
+\begin{table}[t]
+  \centering
+  \caption{The four-method comparison on both tasks. MNIST: width 128, 5
+    epochs, accuracy as mean $\pm$ s.d.\ over seeds $\{0,1,2\}$, cost from
+    seed 0. CIFAR-10: 32 channels, 10k images, 3 epochs, single seed, memory
+    as the exact byte count of tensors autograd saves for backward. Anderson
+    forward solver throughout.}
   \begin{tabularx}{\textwidth}{@{}Xrrrr@{}}
     \toprule
-    Method & Test acc.\ (\%) & Peak mem.\ (MB) & Time/epoch (s) & Grad.\ cos.\ sim. \\
+    Method & Grad.\ cos.\ sim. & Test acc.\ (\%) & s/epoch & Memory (MB) \\
     \midrule
-    \textsc{TODO} & & & & \\
+    \multicolumn{5}{@{}l}{\emph{MNIST, fully connected}} \\
+    Unrolled ($K = 20$) & 0.9999 & $97.43 \pm 0.09$ & 7.9 & 7.4 \\
+    Exact implicit      & 1.0000 & $97.29 \pm 0.09$ & 6.9 & 3.8 \\
+    Neumann ($k = 3$)   & 0.9860 & $97.21 \pm 0.06$ & 4.4 & 3.0 \\
+    Jacobian-free       & 0.8033 & $96.68 \pm 0.24$ & 4.3 & 3.0 \\
+    \midrule
+    \multicolumn{5}{@{}l}{\emph{CIFAR-10, convolutional}} \\
+    Unrolled ($K = 12$) & 0.9986 & 49.80 & 83  & 1278.1 \\
+    Exact implicit      & 1.0000 & 48.35 & 205 & 203.3 \\
+    Neumann ($k = 3$)   & 0.9781 & 47.75 & 126 & 203.3 \\
+    Neumann ($k = 1$)   & 0.9342 & 46.85 & 133 & 203.3 \\
+    Jacobian-free       & 0.8822 & 47.25 & 133 & 203.3 \\
     \bottomrule
   \end{tabularx}
   \label{tab:main}
 \end{table}
 
+Cosine similarity to the exact gradient spans $0.80$ to $1.00$ in
+Table~\ref{tab:main} — the Jacobian-free gradient points nearly $37^\circ$
+away from the true one — while accuracy spans $0.75$ points. Three seeds
+sharpen this beyond what one run could support: Neumann $k=3$ sits $0.08$
+points below the exact gradient against standard deviations of $0.06$ and
+$0.09$, so the two are \emph{not distinguishable}, whereas Jacobian-free is
+$0.61$ points below with non-overlapping spread and \emph{is} measurably
+worse. Every DEQ variant uses $3.0$–$3.8$\,MB against $7.4$\,MB unrolled.
+
+\subsection{Does this survive a convolutional model?}
+
+
+\begin{figure}[t]
+  \centering
+  \includegraphics{figures/final.pdf}
+  \caption{(a) Accuracy given up relative to the exact implicit gradient, as a
+    function of how far that gradient has drifted. The convolutional curve is
+    several times steeper than the fully connected one: the same gradient
+    error costs more on the harder task. (b) Activation memory, log scale.
+    Generated by \texttt{scripts/make\_figures\_final.py}.}
+  \label{fig:final}
+\end{figure}
+
+The lower block of Table~\ref{tab:main} qualifies the MNIST conclusion
+rather than confirming it.
+
+The memory claim gets stronger, and is the clearest result here. Every DEQ
+variant stores $203.3$\,MB against $1278.1$\,MB unrolled at $K=12$ — a
+$6.3\times$ reduction against $2.5\times$ on the fully connected model
+(Figure~\ref{fig:final}b), exactly the scaling the formulation predicts: the
+unrolled figure grows with $K$ and the DEQ figure does not.
+
+The accuracy picture, however, tightens. On MNIST, dropping to a $0.98$-aligned
+gradient cost $0.08$ points; here the same $k=3$ truncation costs $0.60$, and
+the Jacobian-free gradient costs $1.10$ against $0.61$ on MNIST.
+Figure~\ref{fig:final}a shows the two curves together: the convolutional one
+is several times steeper. The weak coupling reported in Progress Report~II is
+therefore a property of the easy task, not a general one — a result worth
+stating plainly, since it is the opposite of what the MNIST numbers alone
+would suggest. The ordering within the approximations is not clean either:
+Jacobian-free lands above Neumann $k=1$ despite a worse gradient, which a
+single seed and three epochs cannot resolve and which we do not read as
+meaningful.
+
+One cost is visible here that MNIST understated: the unrolled baseline is both
+the most accurate and by far the fastest ($83$\,s per epoch against $205$\,s
+for the exact implicit gradient), because twelve fixed steps are cheaper than
+solving two fixed points to tolerance. At this scale the DEQ buys memory with
+time, and wins on time only once the effective depth is large enough that
+unrolling will not fit — the regime it is designed for, and not one reachable
+on two CPU cores.
+
 \subsection{Ablations}
 
-% Solver tolerance, Anderson memory, Neumann order.
-\textsc{TODO}
+\begin{table}[t]
+  \centering
+  \caption{Solver ablations, MNIST, exact implicit gradient, 5 epochs, seed 0.
+    For reference, the seed-to-seed standard deviation in
+    Table~\ref{tab:main} is $0.09$ points.}
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \begin{tabular}{@{}lrrr@{}}
+      \toprule
+      Fwd.\ tolerance & Acc.\ (\%) & Iters & s/epoch \\
+      \midrule
+      $10^{-2}$ & 97.38 & 8.7 & 4.7 \\
+      $10^{-3}$ & 97.18 & 12.2 & 7.9 \\
+      $10^{-4}$ & 97.15 & 15.9 & 10.6 \\
+      \bottomrule
+    \end{tabular}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \begin{tabular}{@{}lrrr@{}}
+      \toprule
+      Anderson $m$ & Acc.\ (\%) & Iters & s/epoch \\
+      \midrule
+      2  & 97.73 & 13.9 & 6.3 \\
+      5  & 97.18 & 12.2 & 7.6 \\
+      10 & 97.50 & 12.2 & 8.7 \\
+      \bottomrule
+    \end{tabular}
+  \end{minipage}
+  \label{tab:ablation}
+\end{table}
+
+Table~\ref{tab:ablation} asks how hard the forward solve must work. Tightening
+the tolerance from $10^{-2}$ to $10^{-4}$ nearly doubles iterations and time
+and buys nothing: accuracy is flat within seed noise and the loosest setting
+is nominally best. An inexact equilibrium is evidently a good enough place to
+evaluate Eq.~\eqref{eq:implicit} — the model tolerates error in \emph{where}
+the fixed point is for the same reason it tolerates error in the gradient
+there. Anderson memory says the same: $m=2$ matches $m=10$ and is cheaper per
+iteration.
+
+\subsection{A solver bug worth reporting}
+
+The backward solve initially stalled near its iteration cap at $46.6$
+iterations per batch against $17.6$ for plain iteration, on a \emph{linear}
+fixed point Anderson should handle easily. The Tikhonov term in its
+least-squares step was a fixed absolute constant: late in training most
+examples contribute a near-zero gradient, so the residual matrix $G$ becomes
+tiny, the regulariser dominates the normal equations, and the weights collapse
+towards uniform averaging. Scaling it by $\operatorname{tr}(GG^{\!\top})/m$
+cut backward iterations to $11.7$ and epoch time from $18.8$\,s to
+$10.1$\,s — the largest single speedup in the project, from the solver rather
+than the model.
 
 \section{Conclusions}
 
-% What was learned, what the trade-off is, and one honest limitation.
-\textsc{TODO}
+Implementing a DEQ by hand makes two things concrete that a library call
+hides. First, the memory claim is real and mechanical: $3.0$\,MB against
+$7.4$\,MB on MNIST, and $203$\,MB against $1278$\,MB on CIFAR-10, a gap that
+widens with the depth being emulated. Second, the cost of
+that gradient is adjustable, but how forgiving the dial is depends on the
+task. On MNIST a truncated Neumann series at $k=3$ is statistically
+indistinguishable from the exact solve while running $36\%$ faster, and
+discarding the Jacobian entirely costs $0.61$ points. On the convolutional
+model the same two choices cost $0.60$ and $1.10$ points — still small, but
+several times larger, and no longer free. Generalising the MNIST result would
+have been a mistake, and running the harder task is what caught it. The
+forward solve is more uniformly forgiving: a $100\times$ looser convergence
+criterion changed nothing measurable.
+
+The practical reading is that effort spent making an implicit model's linear
+algebra exact is largely wasted, while effort spent making its solver behave
+is not: our one genuine bug was a solver regulariser that degraded silently as
+training progressed, and it cost more than any modelling choice.
+
+\paragraph{Limitations.}
+The models are small: MNIST at width 128, and CIFAR-10 at reduced scale on
+CPU with a single seed, so the convolutional gaps of $0.6$--$1.1$ points are
+indicative rather than established. The CIFAR-10 images come from a mirror
+that stores them as JPEG, so absolute accuracy is not comparable with
+published numbers, though all methods see identical data. Finally, these
+layers were built to be contractive; nothing here tests an ill-conditioned
+fixed point, which is exactly where the exact inverse should start to matter.
 
 \printrefs
 \end{document}

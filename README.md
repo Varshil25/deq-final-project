@@ -24,12 +24,9 @@ verified against central differences. No automatic differentiation is used.
 | Proposal | 2 pages, 11 pt, Nov 10 — topic, motivation, related work, potential solutions | Submitted · `reports/submitted/proposal.pdf` |
 | Progress report I | 2 pages, 11 pt, Nov 17 — progress and plan for next steps | Submitted · `reports/submitted/report1.pdf` |
 | Progress report II | 2 pages, 11 pt, Dec 1 — progress and plan for next steps | Submitted · `reports/submitted/report2.pdf` |
-| Final report | 5 pages, 11 pt, Dec 8 — introduction, related works, methodology, experimental results, conclusions | **Outstanding** · `reports/final.tex` has the five sections laid out and builds at 11 pt, but the content is not written |
+| Final report | 5 pages, 11 pt, Dec 8 — introduction, related works, methodology, experimental results, conclusions | Complete · `reports/submitted/final.pdf` |
 
-The final report's five required sections are already the section headings in
-`reports/final.tex`. What it still needs is the Phase 3 work in
-[`PLAN.md`](PLAN.md): the convolutional port, three seeds for error bars, and
-the ablations on solver tolerance and Anderson memory.
+All four deliverables are complete.
 
 ## Status
 
@@ -38,9 +35,20 @@ the ablations on solver tolerance and Anderson memory.
 | — | Proposal | Nov 10 | Submitted |
 | 1 | Progress Report I — NumPy DEQ, MNIST | Nov 17 | **Complete — submitted** |
 | 2 | Progress Report II — gradient comparison, MNIST | Dec 1 | **Complete — submitted** |
-| 3 | Final Report — conv port, ablations, write-up | Dec 8 | Not started |
+| 3 | Final Report — conv port, ablations, write-up | Dec 8 | **Complete** |
 
 See [`PLAN.md`](PLAN.md) for the full three-phase plan.
+
+### Phase 3 results
+
+- Convolutional DEQ in PyTorch with a custom `autograd.Function`; its implicit
+  gradient matches backprop through 60 unrolled steps to **cosine 1.000000**.
+- CIFAR-10: DEQ stores **203 MB** of activations against **1278 MB** unrolled,
+  a **6.3x** reduction.
+- The weak fidelity/accuracy coupling found on MNIST **does not fully carry
+  over**: the same approximations cost 0.60-1.10 points on the conv model
+  against 0.08-0.61 on MNIST.
+- Looser forward tolerance (1e-2 vs 1e-4) is as accurate and twice as fast.
 
 ### Phase 2 results
 
@@ -110,6 +118,9 @@ result file, so a claim in a report can be traced to the run that produced it.
 | --- | --- | --- | --- |
 | I, Table 1 | Gradient check, 1.27e-6 | `make gradcheck` | `results/gradcheck.json` |
 | I, Table 2 | MNIST 97.54%, solver iterations | `make train-mnist` | `results/mnist_{anderson,fixed_point}.json` |
+| Final, Table 1 | PyTorch gradient vs deep unrolling | `python experiments/verify_torch_deq.py` | printed |
+| Final, Table 2 lower | CIFAR-10 comparison | `python experiments/train_cifar.py` | `results/cifar_comparison.json` |
+| Final, Tables 2-3 | Seeds and ablations | `python experiments/ablations.py --what {seeds,tolerance,memory}` | `results/ablation_*.json` |
 | I, Fig 1(b) | Anderson stall at the iteration cap | `python experiments/train_mnist_numpy.py --solver anderson --lam-scaling absolute --tag _absolute_lam` | `results/mnist_anderson_absolute_lam.json` |
 | II, Table 1 and Fig 1 | Four-method comparison | `make compare` | `results/gradient_comparison.json` |
 
