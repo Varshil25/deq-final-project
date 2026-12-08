@@ -148,8 +148,8 @@ make check          # build and print page counts against the limits
 
 The PDF actually handed in for each deadline is kept in `reports/submitted/`.
 
-Reports II and the final report are laid out with their sections in place and
-`\TODO` markers where the numbers go.
+All four are written; every figure and table in them is generated from the
+committed result files.
 
 ## Requirements
 

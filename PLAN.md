@@ -82,11 +82,27 @@ are only loosely coupled. DEQ variants use 3.0-3.8 MB against 7.4 MB for the
 unrolled baseline at K=20. Everything is in
 `results/gradient_comparison.json`.
 
-## Phase 3 — conv port, ablations, final report (Dec 2 → Dec 8)
+## Phase 3 — conv port, ablations, final report (Dec 2 → Dec 8) — DONE
 
-Phase 3 now carries the convolutional port that slipped from Phase 2 as well
-as the planned ablations. It is the heaviest week of the project, for the
-largest single grade (50 points).
+Phase 3 carried the convolutional port that slipped from Phase 2 as well as
+the planned ablations.
+
+**Delivered.** The PyTorch conv DEQ with a custom `autograd.Function`, its
+implicit gradient verified against backprop through 60 unrolled steps
+(cosine 1.000000); the four-method comparison on CIFAR-10; three seeds on the
+MNIST headline rows; and ablations on solver tolerance and Anderson memory.
+
+**Headline result.** The DEQ stores 203 MB of activations against 1278 MB
+unrolled, a 6.3x reduction. But the weak coupling between gradient fidelity
+and accuracy found on MNIST does *not* carry over: the same approximations
+cost 0.60-1.10 points on the convolutional model against 0.08-0.61 on MNIST,
+so Progress Report II's conclusion was a property of the easy task. The final
+report says so.
+
+**One bug worth recording.** The CIFAR-10 mirror stores images sorted by
+class, so taking a subset with a slice silently produced a 2-class problem
+that trained to "91% accuracy". `scripts/get_cifar.py` now shuffles at cache
+time with a fixed seed.
 
 ### Environment, checked on Dec 1
 
@@ -130,13 +146,12 @@ trusting any CIFAR number.
 Introduction, related works, methodology, experimental results, conclusions —
 the five sections the assignment names. `reports/final.tex` already has them.
 
-### Day by day
+### What actually happened
 
-- **Dec 2-3** — conv layer and custom autograd Function; gradient check against autograd.
-- **Dec 4-5** — CIFAR-10 comparison; three seeds on MNIST.
-- **Dec 6** — ablations; all results to `results/`.
-- **Dec 7** — write the five pages.
-- **Dec 8** — proofread, check page count and citations, submit.
+All of Phase 3 ran on Dec 7, the day before the deadline, rather than across
+the week as planned. It fit only because the environment had been checked in
+advance on Dec 1 (PyTorch installs, conv DEQ speed, CIFAR-10 reachable); had
+any of those failed on the 7th there would have been no time to recover.
 
 ## Standing rules
 
